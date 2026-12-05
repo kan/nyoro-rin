@@ -16,6 +16,7 @@ import { createServer } from "node:net";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parse } from "dotenv";
 
 /** `count` distinct free ports: all are held until every one is chosen. */
 async function freePorts(count) {
@@ -37,15 +38,15 @@ async function freePorts(count) {
   return ports;
 }
 
-/** One variable of a .dev.vars file, unquoted. */
-function devVar(file, name) {
-  for (const line of readFileSync(file, "utf8").split(/\r?\n/)) {
-    const match = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)$/);
-    if (match?.[1] !== name) continue;
-    const value = match[2].trim();
-    return /^(['"]).*\1$/.test(value) ? value.slice(1, -1) : value;
-  }
-  return undefined;
+/**
+ * The variables of a .dev.vars or .env file; none if there is no file. Read
+ * with dotenv, as wrangler and vite-plugin read them (`export` prefixes,
+ * `KEY: value`, a later line winning).
+ */
+function devVars(file) {
+  return new Map(
+    existsSync(file) ? Object.entries(parse(readFileSync(file))) : [],
+  );
 }
 
 // kan/game beside this repository, unless KAN_GAME_DIR says otherwise.
@@ -53,10 +54,7 @@ const gameDir = resolve(
   process.env.KAN_GAME_DIR ??
     fileURLToPath(new URL("../../game", import.meta.url)),
 );
-const gameVars = resolve(gameDir, ".dev.vars");
-const publicKeys = existsSync(gameVars)
-  ? devVar(gameVars, "ID_PUBLIC_KEYS")
-  : undefined;
+const publicKeys = devVars(resolve(gameDir, ".dev.vars")).get("ID_PUBLIC_KEYS");
 if (!publicKeys) {
   console.error(
     `kan/game is needed at ${gameDir} with its local key: run \`npm install\`, \`npm run generate-key -- --dev-vars\` and \`npx wrangler d1 migrations apply DB --local\` there (see its README), or set KAN_GAME_DIR.`,
@@ -99,14 +97,45 @@ const registryEnv = {
 const apiVars = {
   ID_PUBLIC_KEYS: publicKeys,
   ALLOWED_ORIGINS: screenOrigins,
-  // The key of the daily seeds (DESIGN.md 25.2). A fixed local-only value:
-  // local daily boards need no secret, and the deployed key is never here.
-  DAILY_SEED_SECRET: "nyoro-local-daily-secret",
 };
+// What vite gives the Worker besides (wrangler's getVarsForDev): .dev.vars
+// alone if there is one, else .env and then .env.local, the later winning.
+// CLOUDFLARE_ENV is kept from vite below, so the .<env> files are not read.
+const ownPath = (name) => fileURLToPath(new URL(`../${name}`, import.meta.url));
+const ownFiles = (
+  existsSync(ownPath(".dev.vars")) ? [".dev.vars"] : [".env", ".env.local"]
+).map((name) => ({ name, vars: devVars(ownPath(name)) }));
+const ownVars = new Map(ownFiles.flatMap(({ vars }) => [...vars]));
+// The key of the daily seeds (DESIGN.md 25.2). A fixed local-only value:
+// local daily boards need no secret, and the deployed key is never here. A
+// value in those files wins, even an empty one.
+if (!ownVars.has("DAILY_SEED_SECRET"))
+  apiVars.DAILY_SEED_SECRET = "nyoro-local-daily-secret";
 // The daily notice (DESIGN.md 25.8) stays off locally unless a key pair is
 // given in the environment (scripts/generate-vapid-keys.ts).
 for (const name of ["VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY"])
   if (process.env[name]) apiVars[name] = process.env[name];
+// Under vite a value in those files beats the one passed here (unlike
+// `wrangler dev --var`), so it would be used silently: roji's origin would be
+// refused, or the cookie checked with another key. Whatever its value, as
+// whether it matches would depend on how the servers were started.
+const clashes = ownFiles.flatMap(({ name, vars }) =>
+  Object.keys(apiVars)
+    .filter((key) => vars.has(key))
+    .map((key) => `${key} (${name})`),
+);
+if (clashes.length > 0) {
+  console.error(
+    `scripts/dev.mjs passes these itself, but vite would use the value in the file instead: ${clashes.join(", ")}. Remove them from the file.`,
+  );
+  process.exit(1);
+}
+// Without .dev.vars vite reads the process environment too: these names come
+// through NYORO_DEV_VARS alone. A CLOUDFLARE_ENV left in the shell would make
+// vite read wrangler.jsonc's env and its .dev.vars.<env> instead.
+const viteEnv = { ...registryEnv };
+for (const name of [...Object.keys(apiVars), "CLOUDFLARE_ENV"])
+  delete viteEnv[name];
 
 // The ID platform takes requests from the screen (through the API) and serves
 // its own portal pages.
@@ -136,7 +165,7 @@ const children = [
     stdio: "inherit",
     shell,
     env: {
-      ...registryEnv,
+      ...viteEnv,
       NYORO_DEV_VARS: JSON.stringify(apiVars),
       NYORO_INSPECTOR_PORT: apiInspector,
       VITE_KAN_GAME_PORTAL: portal,
