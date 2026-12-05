@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { cloudflare } from "@cloudflare/vite-plugin";
 import { defineConfig } from "vite";
 import vue from "@vitejs/plugin-vue";
 import { VitePWA } from "vite-plugin-pwa";
@@ -27,9 +28,32 @@ function appVersion(): string {
   }
 }
 
-export default defineConfig({
+/**
+ * The vars scripts/dev.mjs passes to the Worker under `vite`, as JSON in
+ * NYORO_DEV_VARS (kan/game docs/GAME_GUIDE.md「ローカルの開発」): what
+ * `wrangler dev --var` used to give.
+ */
+function devVars(): Record<string, string> {
+  return JSON.parse(process.env.NYORO_DEV_VARS ?? "{}");
+}
+
+export default defineConfig(({ command }) => ({
   plugins: [
     vue(),
+    // The Worker (src/worker/) is built and served together with the screen.
+    // `CLOUDFLARE_ENV=dev|production` picks wrangler.jsonc's env at build
+    // time; without it the top level (local) is used (docs/DEPLOY.md).
+    cloudflare({
+      inspectorPort: process.env.NYORO_INSPECTOR_PORT
+        ? Number(process.env.NYORO_INSPECTOR_PORT)
+        : undefined,
+      // Also called by `vite build`: the local values must not reach a
+      // deployed Worker.
+      config:
+        command === "serve"
+          ? (config) => ({ vars: { ...config.vars, ...devVars() } })
+          : undefined,
+    }),
     // licenses.json for the menu's about page (DESIGN.md 21.2).
     licensesPlugin({
       serviceWorker: SERVICE_WORKER_PACKAGES,
@@ -97,9 +121,14 @@ export default defineConfig({
   define: {
     __APP_VERSION__: JSON.stringify(appVersion()),
   },
-  build: {
-    // The same browsers as TAKO-SEN: iOS Safari before 16.4 is still common.
-    target: ["es2020", "edge88", "firefox78", "chrome87", "safari14"],
+  environments: {
+    client: {
+      build: {
+        // The same browsers as TAKO-SEN: iOS Safari before 16.4 is still
+        // common. The screen's alone: the Worker keeps the plugin's target.
+        target: ["es2020", "edge88", "firefox78", "chrome87", "safari14"],
+      },
+    },
   },
   worker: {
     // The puzzle generator runs in a module worker (src/ui/puzzle-worker.ts).
@@ -108,9 +137,5 @@ export default defineConfig({
   server: {
     // Vite admits *.localhost by itself; roji's domain can be another one.
     allowedHosts: process.env.ROJI_HOST ? [process.env.ROJI_HOST] : undefined,
-    proxy: {
-      // scripts/dev.mjs starts the API on a free port and names it here.
-      "/api": `http://127.0.0.1:${process.env.NYORO_API_PORT || 8787}`,
-    },
   },
-});
+}));

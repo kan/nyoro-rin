@@ -9,7 +9,16 @@ NYORO-RIN を kan-game.app で配信する手順です。環境の構成は [`DE
 | 本番 | `https://nyoro.kan-game.app` | `nyoro` | `nyoro-prod` | `kan-game` |
 | 開発 | `https://nyoro-dev.kan-game.app` | `nyoro-dev` | `nyoro-dev` | `kan-game-dev` |
 
-1 つの Worker が API（`/api/*`）と画面（`dist` の Static Assets）の両方を配ります。
+1 つの Worker が API（`/api/*`）と画面（`dist/client` の Static Assets）の両方を配ります。
+
+## ビルドとデプロイの仕組み
+
+画面と Worker は、Vite（`@cloudflare/vite-plugin`）でまとめてビルドします。CLI と設定ファイル（`wrangler.jsonc`）は wrangler のままです（kan/nyoro-rin#22）。
+
+- `vite build` は、画面を `dist/client/` に、Worker と、デプロイに使う設定（`wrangler.json`）を `dist/nyoro_local/` に出します。どの環境向けでも、ディレクトリ名は最上位の `name` から付きます
+- 環境は環境変数 `CLOUDFLARE_ENV` で選びます。`npm run deploy:<env>` は `scripts/with-cloudflare-env.mjs` で `CLOUDFLARE_ENV=<env>` を付けてビルドします。付けずにビルドすると最上位（ローカル）の設定になります（`npm run build`、CI）
+- ビルドは `.wrangler/deploy/config.json` を書き、続く `wrangler deploy` はこれを読んで、ビルド済みの Worker と `dist/client` を上げます。**`wrangler deploy` に `--env` を付けないでください。また、ビルドせずに単独で実行しないでください。** 環境はビルドの時点で決まっているので、単独で実行すると前のビルドの環境のまま出ます。手順は `npm run deploy:<env>` だけを使います
+- `wrangler d1 ...` はこのリダイレクトの影響を受けず、従来どおり `--env` で環境を選びます
 
 ## 前提
 

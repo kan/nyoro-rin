@@ -65,7 +65,7 @@ Cloudflare 固有の処理をパズルのコアロジックへ持ち込まない
 
 ## ローカルでの開発サーバー
 
-kan-game.app の ID 基盤（kan/game の `wrangler dev`）、API（`wrangler dev`）、画面（`vite`）は `scripts/dev.mjs` が一括で起動します。`scripts/dev.mjs` は TAKO-SEN のものを移植したものです。
+kan-game.app の ID 基盤（kan/game の `wrangler dev`）と、ゲーム（`vite`）は `scripts/dev.mjs` が一括で起動します。画面と API の Worker は `@cloudflare/vite-plugin` で vite の中で動くので、`/api` の proxy はありません。Worker のソースを変えると HMR で反映されます。取り決めの正本は kan/game の `docs/GAME_GUIDE.md`「ローカルの開発」です。
 
 | コマンド           | 用途                                                                                                 |
 | ------------------ | ---------------------------------------------------------------------------------------------------- |
@@ -77,16 +77,19 @@ kan-game.app の ID 基盤（kan/game の `wrangler dev`）、API（`wrangler de
   - roji が使えるかは、`command -v roji` が成功し、`roji health` が「正常」を返すことで確かめます。
   - 開く URL は、起動時に出る `roji: https://... -> localhost:<ポート>` の行か `roji routes` で確かめてください。roji のドメインは環境ごとに違うので、URL を決め打ちしないでください。
 - roji が入っていない、または動いていない環境では、`npm run dev:all` を使ってください。画面のポートは 5173 に固定で、使用中なら起動に失敗します。別のポートへ移すと、`scripts/dev.mjs` が API と ID 基盤へ渡す `ALLOWED_ORIGINS` から外れ、`403` が返るためです。
-- API と ID 基盤のポートは、起動のたびに空いているものを選びます。API のポートは Vite の `/api` の転送先へ環境変数 `NYORO_API_PORT` で、ID 基盤のポータルの URL は `VITE_KAN_GAME_PORTAL` で渡します。ポートを決め打ちしないでください。
+- ID 基盤のポートと、2 つの Worker のデバッガー（inspector）のポートは、起動のたびに空いているものを選びます。ID 基盤のポータルの URL は `VITE_KAN_GAME_PORTAL` で、API の inspector のポートは `NYORO_INSPECTOR_PORT`（`vite.config.ts` の `cloudflare({ inspectorPort })`）で渡します。ポートを決め打ちしないでください。
 - `scripts/dev.mjs` は、画面の origin（roji を通す場合は roji が付けた URL の origin も）を `ALLOWED_ORIGINS` として API と ID 基盤へ渡します。`.dev.vars` に origin を書き足さないでください。
-- 初回と、マイグレーションを足した後は、起動の前に `npm run db:migrate` を実行してください。初回は `npm run build` も済ませてください。API の `wrangler dev` は `dist` がないと起動しません。
+  - API へは、環境変数 `NYORO_DEV_VARS`（JSON）で vite へ渡し、`vite.config.ts` の `devVars()` が `cloudflare({ config })` で `vars` を上書きします。ID 基盤の公開鍵（`ID_PUBLIC_KEYS`）と `DAILY_SEED_SECRET` も同じ経路です。VAPID の鍵は、`VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` を環境変数に与えたときだけこの経路で渡り、与えなければ手元では通知が動きません。この上書きは `vite` の dev（`command === "serve"`）のときだけで、ビルドには入りません
+  - 起動時に `Missing required secrets: ALLOWED_ORIGINS, DAILY_SEED_SECRET` の警告が出ますが、vite-plugin が `vars` の上書きより前に `secrets.required` を調べるためで、値は Worker へ届いています
+- 初回と、マイグレーションを足した後は、起動の前に `npm run db:migrate` を実行してください。`dist` は要りません。
 
 ### ローカルの ID 基盤
 
 ローカルでも、ID は本番と同じ経路（kan-game.app の ID 基盤と Cookie）で発行と検証をします。ログインを省く仕組みは作りません。
 
 - kan/game はこのリポジトリの隣（`../game`）に置きます。別の場所なら環境変数 `KAN_GAME_DIR` で指定します。
-- API は wrangler の dev registry で、別プロセスの ID 基盤（`kan-game-local`）に `ID` binding でつながります。
+- API は dev registry で、別プロセスの ID 基盤（`kan-game-local`）に `ID` binding でつながります。dev registry の既定の場所は、`wrangler dev` と `@cloudflare/vite-plugin` で違います。`scripts/dev.mjs` が `CLOUDFLARE_DEV_REGISTRY_PATH` を kan/game の取り決めの場所（`~/.config/.wrangler/registry`。Linux での wrangler の既定）に設定し、2 つのプロセスへ渡します。これを外すと `ID` が `Worker "kan-game-local" not found` で 503 になります。
+- cron（`triggers`）は手元では自動で起動しません。`curl "http://localhost:<vite のポート>/cdn-cgi/handler/scheduled?cron=0+14+*+*+*"` のように、cron の式を付けて起動します。
 - 記録はローカルの D1（`nyoro-local`）に、ID と名前は kan/game のローカルの D1 に入ります。
 - 退会の連携には、kan/game 側に NYORO-RIN の GameService の binding（`GAME_NYORO`）が必要です。kan/game の変更は、このリポジトリの作業とは別に利用者へ確認してください。
 

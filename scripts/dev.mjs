@@ -1,10 +1,10 @@
-// Starts the local development servers (AGENTS.md 「ローカルでの開発サーバー」):
-// the kan-game.app ID platform (kan/game's wrangler dev), the API (wrangler
-// dev) and the screen (vite), as TAKO-SEN's scripts/dev.mjs does. The
-// servers take free ports and vite proxies /api to the API, so another
-// project's wrangler dev cannot collide. The API reaches the ID platform
-// through wrangler's dev registry, which links the `ID` service binding to the
-// running kan/game Worker.
+// Starts the local development servers (AGENTS.md 「ローカルでの開発サーバー」,
+// kan/game docs/GAME_GUIDE.md「ローカルの開発」): the kan-game.app ID platform
+// (kan/game's wrangler dev) and the game (vite). The screen and the Worker
+// (the API) are both served by vite through @cloudflare/vite-plugin, so there
+// is no /api proxy. The ID platform takes free ports, so another project's
+// wrangler dev cannot collide. The API reaches it through the dev registry,
+// which links the `ID` service binding to the running kan/game Worker.
 //
 // Under `roji run`, vite listens on the port roji chose and both Workers
 // accept the URL roji assigned as an origin. Without roji the screen keeps
@@ -13,7 +13,8 @@
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { createServer } from "node:net";
-import { resolve } from "node:path";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /** `count` distinct free ports: all are held until every one is chosen. */
@@ -63,8 +64,8 @@ if (!publicKeys) {
   process.exit(1);
 }
 
-// Two wrangler dev processes: each needs its own devtools port too.
-const [apiPort, gamePort, apiInspector, gameInspector] = await freePorts(4);
+// The ID platform's port, and a devtools port for each Worker.
+const [gamePort, apiInspector, gameInspector] = await freePorts(3);
 const rojiUrl = process.env.ROJI_URL;
 const screenPort = (rojiUrl && process.env.PORT) || "5173";
 const screenOrigins = [
@@ -75,32 +76,37 @@ const portal = `http://localhost:${gamePort}`;
 
 // npm puts .cmd shims on the PATH on Windows; those need a shell.
 const shell = process.platform === "win32";
-// The shell joins the arguments with spaces, and the program then splits them
-// by the Windows rules, which drop bare double quotes. Quote an argument that
-// has some, as the JSON of the keys does.
-const shellArg = (arg) =>
-  shell && arg.includes('"') ? `"${arg.replaceAll('"', '\\"')}"` : arg;
 
-// The API checks the ID cookie with kan/game's local public key.
-const apiArgs = [
-  "dev",
-  "--port",
-  apiPort,
-  "--inspector-port",
-  apiInspector,
-  "--var",
-  shellArg(`ID_PUBLIC_KEYS:${publicKeys}`),
-  "--var",
-  `ALLOWED_ORIGINS:${screenOrigins}`,
+// One dev registry for both processes: vite-plugin's default
+// (~/.config/cloudflare/dev-registry/v5) differs from wrangler dev's, and `ID`
+// would then fail with `Worker "kan-game-local" not found`. The path is the
+// one kan/game docs/GAME_GUIDE.md「ローカルの開発」 settles on (wrangler's
+// default on Linux; elsewhere wrangler's default differs, but both processes
+// get this value anyway).
+const registryEnv = {
+  ...process.env,
+  CLOUDFLARE_DEV_REGISTRY_PATH: join(
+    homedir(),
+    ".config",
+    ".wrangler",
+    "registry",
+  ),
+};
+
+// The vars the API's Worker gets under vite, as JSON in NYORO_DEV_VARS
+// (vite.config.ts devVars). It checks the ID cookie with kan/game's local
+// public key.
+const apiVars = {
+  ID_PUBLIC_KEYS: publicKeys,
+  ALLOWED_ORIGINS: screenOrigins,
   // The key of the daily seeds (DESIGN.md 25.2). A fixed local-only value:
   // local daily boards need no secret, and the deployed key is never here.
-  "--var",
-  "DAILY_SEED_SECRET:nyoro-local-daily-secret",
-];
+  DAILY_SEED_SECRET: "nyoro-local-daily-secret",
+};
 // The daily notice (DESIGN.md 25.8) stays off locally unless a key pair is
 // given in the environment (scripts/generate-vapid-keys.ts).
 for (const name of ["VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY"])
-  if (process.env[name]) apiArgs.push("--var", `${name}:${process.env[name]}`);
+  if (process.env[name]) apiVars[name] = process.env[name];
 
 // The ID platform takes requests from the screen (through the API) and serves
 // its own portal pages.
@@ -118,20 +124,21 @@ const gameArgs = [
 
 const children = [
   // Only one process may read the keyboard: two readers would split the key
-  // presses, so it is this repository's API.
+  // presses, so it is this repository's vite.
   spawn("wrangler", gameArgs, {
     cwd: gameDir,
     stdio: ["ignore", "inherit", "inherit"],
     shell,
+    env: registryEnv,
   }),
-  spawn("wrangler", apiArgs, { stdio: "inherit", shell }),
   // A moved port would be an origin the Workers reject, so fail instead.
   spawn("vite", ["--port", screenPort, "--strictPort"], {
-    stdio: ["ignore", "inherit", "inherit"],
+    stdio: "inherit",
     shell,
     env: {
-      ...process.env,
-      NYORO_API_PORT: apiPort,
+      ...registryEnv,
+      NYORO_DEV_VARS: JSON.stringify(apiVars),
+      NYORO_INSPECTOR_PORT: apiInspector,
       VITE_KAN_GAME_PORTAL: portal,
     },
   }),
