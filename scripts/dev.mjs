@@ -113,11 +113,22 @@ const ownFiles = (
 const ownVars = new Map(ownFiles.flatMap(({ vars }) => [...vars]));
 // The key of the daily seeds (DESIGN.md 25.2). A fixed local-only value:
 // local daily boards need no secret, and the deployed key is never here. A
-// value in those files wins, even an empty one.
+// value in those files wins.
 if (!ownVars.has("DAILY_SEED_SECRET"))
   apiVars.DAILY_SEED_SECRET = "nyoro-local-daily-secret";
+else if (!ownVars.get("DAILY_SEED_SECRET")) {
+  // vite would give the Worker the empty value, and every daily board would
+  // answer 503 daily_unavailable.
+  console.error(
+    "DAILY_SEED_SECRET is empty in the file vite reads: set a value, or remove the line for a local one.",
+  );
+  process.exit(1);
+}
 // The daily notice (DESIGN.md 25.8) stays off locally unless a key pair is
-// given in the environment (scripts/generate-vapid-keys.ts).
+// given in the environment (scripts/generate-vapid-keys.ts). vite takes from
+// those files only the names wrangler.jsonc's top level declares and the ones
+// passed here, so a key in a file alone is not used, and one also given here
+// is a clash.
 for (const name of ["VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY"])
   if (process.env[name]) apiVars[name] = process.env[name];
 // Under vite a value in those files beats the one passed here (unlike
