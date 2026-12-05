@@ -90,6 +90,10 @@ const registryEnv = {
     "registry",
   ),
 };
+// A CLOUDFLARE_ENV left in the shell would start both Workers with an env of
+// their wrangler.jsonc: kan/game's would then not register as kan-game-local,
+// and `ID` would not find it (kan/vegtab#135).
+delete registryEnv.CLOUDFLARE_ENV;
 
 // The vars the API's Worker gets under vite, as JSON in NYORO_DEV_VARS
 // (vite.config.ts devVars). It checks the ID cookie with kan/game's local
@@ -100,7 +104,8 @@ const apiVars = {
 };
 // What vite gives the Worker besides (wrangler's getVarsForDev): .dev.vars
 // alone if there is one, else .env and then .env.local, the later winning.
-// CLOUDFLARE_ENV is kept from vite below, so the .<env> files are not read.
+// CLOUDFLARE_ENV is kept from both processes (registryEnv), so the .<env>
+// files are not read.
 const ownPath = (name) => fileURLToPath(new URL(`../${name}`, import.meta.url));
 const ownFiles = (
   existsSync(ownPath(".dev.vars")) ? [".dev.vars"] : [".env", ".env.local"]
@@ -131,11 +136,9 @@ if (clashes.length > 0) {
   process.exit(1);
 }
 // Without .dev.vars vite reads the process environment too: these names come
-// through NYORO_DEV_VARS alone. A CLOUDFLARE_ENV left in the shell would make
-// vite read wrangler.jsonc's env and its .dev.vars.<env> instead.
+// through NYORO_DEV_VARS alone.
 const viteEnv = { ...registryEnv };
-for (const name of [...Object.keys(apiVars), "CLOUDFLARE_ENV"])
-  delete viteEnv[name];
+for (const name of Object.keys(apiVars)) delete viteEnv[name];
 
 // The ID platform takes requests from the screen (through the API) and serves
 // its own portal pages.

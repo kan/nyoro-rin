@@ -61,8 +61,10 @@ export default defineConfig(({ command }) => ({
     }),
     // An installable app with a service worker, as TAKO-SEN has (its
     // vite.config.ts): the screens open offline too (DESIGN.md 21.1), and
-    // the daily notice is shown (public/push-sw.js, DESIGN.md 25.8).
-    VitePWA({
+    // the daily notice is shown (public/push-sw.js, DESIGN.md 25.8). The
+    // screen's build only: in the Worker's it would emit its files into the
+    // Worker's output (kan/vegtab#135).
+    ...VitePWA({
       registerType: "autoUpdate",
       // The manifest's icons are left to the globs below.
       includeManifestIcons: false,
@@ -116,7 +118,11 @@ export default defineConfig(({ command }) => ({
         skipWaiting: true,
         clientsClaim: true,
       },
-    }),
+    }).map((plugin) => ({
+      ...plugin,
+      applyToEnvironment: (environment: { name: string }) =>
+        environment.name === "client",
+    })),
   ],
   define: {
     __APP_VERSION__: JSON.stringify(appVersion()),
