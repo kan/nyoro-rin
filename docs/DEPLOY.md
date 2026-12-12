@@ -61,11 +61,10 @@ NYORO-RIN を kan-game.app で配信する手順です。環境の構成は [`DE
    npm run deploy:<env>
    ```
 
-4. kan/game に NYORO-RIN を登録して出し直す。**順番を守る: NYORO-RIN の Worker が `GameService` 付きで出てから。** 逆にすると、kan/game のデプロイが binding 先の不在で失敗するか、退会が毎回 `503 deletion_incomplete` になります。kan/game の `wrangler.jsonc` の `env.<env>` に次を足し、`npm run cf-typegen` のあと kan/game の `npm run deploy:<env>` を実行する。
+4. kan/game に NYORO-RIN を登録して出し直す。**順番を守る: NYORO-RIN の Worker が `GameService` 付きで出てから。** 逆にすると、kan/game のデプロイが binding 先の不在で失敗するか、退会が毎回 `503 deletion_incomplete` になります。kan/game の `cloudflare.config.ts` の `<env>` の mode に次を足し、kan/game の `npm run deploy:<env>` を実行する。
 
-   - `ALLOWED_ORIGINS` に `https://nyoro-dev.kan-game.app`（本番は `https://nyoro.kan-game.app`）
-   - `services` に `{ "binding": "GAME_NYORO", "service": "nyoro-dev", "entrypoint": "GameService" }`（本番は `"service": "nyoro"`）
-   - `GAMES` に `GAME_NYORO`
+   - `allowedOrigins` に `https://nyoro-dev.kan-game.app`（本番は `https://nyoro.kan-game.app`）
+   - `games` に `GAME_NYORO: "nyoro-dev"`（本番は `"nyoro"`）。binding と `GAMES` はここから組み立てられる
 
 5. 確かめる（下の「公開後の確認」）
 
