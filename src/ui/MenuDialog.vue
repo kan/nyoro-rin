@@ -20,6 +20,7 @@ import DailyRankingPanel from "./DailyRankingPanel.vue";
 import FeedbackPanel from "./FeedbackPanel.vue";
 import InstallSteps from "./InstallSteps.vue";
 import LeaderboardList from "./LeaderboardList.vue";
+import OtherGamesBar from "./OtherGamesBar.vue";
 import RecordsPanel from "./RecordsPanel.vue";
 import UiIcon from "./UiIcon.vue";
 import WeeklyRankingPanel from "./WeeklyRankingPanel.vue";
@@ -267,6 +268,9 @@ async function copySeed(): Promise<void> {
           <UiIcon name="about" />このゲームについて
         </button>
       </nav>
+      <!-- Shown only where the play screen is too short for them at its
+           foot (styles.css, DESIGN.md 21.3). -->
+      <OtherGamesBar v-if="page === 'top'" place="menu" />
 
       <section v-else-if="page === 'new'" class="menu-page">
         <p class="note">

@@ -27,6 +27,7 @@ import DifficultyDialog from "./ui/DifficultyDialog.vue";
 import HintPanel from "./ui/HintPanel.vue";
 import LeaderboardList from "./ui/LeaderboardList.vue";
 import MenuDialog, { type MenuPage } from "./ui/MenuDialog.vue";
+import OtherGamesBar from "./ui/OtherGamesBar.vue";
 import UiIcon from "./ui/UiIcon.vue";
 import { portalUrl } from "./ui/auth";
 import { browserStorage } from "./ui/browser-storage";
@@ -882,6 +883,7 @@ onBeforeUnmount(() => {
         </button>
       </div>
     </footer>
+    <OtherGamesBar place="footer" :inert="readyShown" />
 
     <div v-if="readyShown" class="ready-overlay" role="presentation">
       <section
