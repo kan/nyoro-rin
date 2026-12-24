@@ -19,6 +19,10 @@ updates:
       # TAKO-SEN と同じく 7.0.x だけを無視して 7.1 の PR は受け取る（CI が可否を判定する）。
       - dependency-name: typescript
         versions: ["7.0.x"]
+      # @cloudflare/vite-plugin 2 系は wrangler.jsonc を読まず、cloudflare.config.ts と cf deploy が
+      # 要る。デプロイの手順ごと移すまでは 1 系に留める。移すときにこの項目を消す。
+      - dependency-name: "@cloudflare/vite-plugin"
+        versions: [">=2.0.0"]
     groups:
       npm:
         patterns:
